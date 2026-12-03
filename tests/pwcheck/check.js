@@ -254,6 +254,68 @@ function listFiles(rel, pattern) {
   return fs.readdirSync(path.join(ROOT, rel)).filter((f) => pattern.test(f)).map((f) => rel + '/' + f);
 }
 
+// ---------------------------------------------------------------------------
+// off-site loads: what the page would fetch from another host, found in source
+// ---------------------------------------------------------------------------
+
+// Metadata and navigation may name any URL (og:url, a canonical link, link text,
+// an anchor to another site): they are not fetched. Only things the page loads
+// count here, and the `network` section proves the same thing at runtime.
+const SITE_HOST = 'homxh.github.io';
+
+function isOffSite(url) {
+  const m = /^\s*(?:(?:https?|wss?):)?\/\/([^/?#\s]+)/i.exec(url);
+  return Boolean(m) && m[1].toLowerCase().replace(/:\d+$/, '') !== SITE_HOST;
+}
+
+function offSiteLoadsInCss(css) {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const found = [];
+  for (const m of clean.matchAll(/@import\s+(?:url\(\s*)?(['"]?)([^'")\s;]+)\1/gi)) if (isOffSite(m[2])) found.push('@import ' + m[2]);
+  for (const m of clean.matchAll(/url\(\s*(['"]?)([^'")]+?)\1\s*\)/gi)) if (isOffSite(m[2])) found.push('url() ' + m[2]);
+  return found;
+}
+
+// Any string that is an off-site URL is a load in script code (fetch, import(),
+// XMLHttpRequest, an element's src, a worker, a socket). Comments are dropped
+// first; a line comment is recognised by what comes before the slashes, so the
+// "//" inside "https://" in a string is left alone.
+function offSiteLoadsInJs(js) {
+  const clean = js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[\s;{}(),])\/\/[^\n]*/g, '$1');
+  const found = [];
+  for (const m of clean.matchAll(/(['"`])\s*((?:(?:https?|wss?):)?\/\/[^'"`\s]+)/g)) if (isOffSite(m[2])) found.push(m[2]);
+  return found;
+}
+
+const NOT_LOADED_REL = /\b(canonical|alternate|author|license|help|prev|next|me|bookmark)\b/i;
+
+function offSiteLoadsInHtml(html) {
+  const clean = html.replace(/<!--[\s\S]*?-->/g, '');
+  const found = [];
+  for (const tag of clean.matchAll(/<([a-zA-Z][\w:-]*)\b([^>]*)>/g)) {
+    const name = tag[1].toLowerCase();
+    const attrs = {};
+    for (const a of tag[2].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+      attrs[a[1].toLowerCase()] = a[2] !== undefined ? a[2] : a[3] !== undefined ? a[3] : a[4];
+    }
+    const navigation = name === 'a' || name === 'area' || (name === 'link' && NOT_LOADED_REL.test(attrs.rel || ''));
+    for (const [key, value] of Object.entries(attrs)) {
+      if (['src', 'poster', 'data'].includes(key) && isOffSite(value)) found.push('<' + name + ' ' + key + '> ' + value);
+      if (key === 'srcset') for (const part of value.split(',')) if (isOffSite(part.trim().split(/\s+/)[0])) found.push('<' + name + ' srcset> ' + part.trim());
+      if ((key === 'href' || key === 'xlink:href') && !navigation && isOffSite(value)) found.push('<' + name + ' ' + key + '> ' + value);
+      if (key === 'style') found.push(...offSiteLoadsInCss(value).map((x) => '<' + name + ' style> ' + x));
+    }
+  }
+  for (const m of clean.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) found.push(...offSiteLoadsInCss(m[1]).map((x) => '<style> ' + x));
+  for (const m of clean.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) found.push(...offSiteLoadsInJs(m[1]).map((x) => '<script> ' + x));
+  return found;
+}
+
+function offSiteLoads(file, text) {
+  const found = file.endsWith('.html') ? offSiteLoadsInHtml(text) : file.endsWith('.css') ? offSiteLoadsInCss(text) : offSiteLoadsInJs(text);
+  return found.map((x) => file + ': ' + x);
+}
+
 async function repoChecks() {
   // data validator
   let run = null;
@@ -303,7 +365,8 @@ async function repoChecks() {
   check('no non-Kiro tool names anywhere in code', !code.some((f) => bannedToolsRe.test(read(f))), code.filter((f) => bannedToolsRe.test(read(f))).join(','));
   const app = read('assets/app.js');
   check('app.js never builds HTML from data (no innerHTML and friends, no eval)', !/\b(innerHTML|outerHTML|insertAdjacentHTML)\b|document\.write\(|\beval\(|new Function\(/.test(app));
-  check('site files load nothing from outside the repo', !site.some((f) => /https?:\/\/|@import|\/\/cdn\./.test(read(f))));
+  const offSite = site.flatMap((f) => offSiteLoads(f, read(f)));
+  check('site files load nothing from another host: no off-site src, stylesheet or preconnect link, @import, url() or script URL', offSite.length === 0, offSite.join('; '));
   const html = read('index.html');
   const refs = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !u.startsWith('#'));
   check('index.html references only local files', refs.length > 0 && refs.every((u) => /^(assets\/|favicon\.svg$)/.test(u)), refs.join(', '));
