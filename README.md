@@ -22,10 +22,44 @@ step and no backend.
 The ghost list comes from the domsect.io leaderboard. It is exported from
 Supabase in pages, and `scripts/export_to_ghosts.py` merges the pages into
 `data/ghosts.json`. It refuses to write the file unless the merged count
-matches the total the export reports. `scripts/rdap_check.py` then adds a
-saved registration snapshot, with its `checked_at` time, to every ghost. The
-export query and its paging steps, the definition of a ghost, the snapshot
-method and the data rules are in [`data/DATA-README.md`](data/DATA-README.md).
+matches the total the export reports. `scripts/rdap_check.py` then records
+each ghost's registration snapshot in `rdap_status` and `rdap_checked_at`.
+See [the data guide](data/DATA-README.md) for the export query, paging steps
+and data rules.
+
+### Refresh the RDAP snapshot
+
+From the repository root, run `python3 scripts/rdap_check.py` against the
+real export. The script refuses files marked as sample data.
+
+- By default, a row is skipped if it has a nonempty `rdap_status` (including
+  `unknown`) and a `rdap_checked_at` less than 24 hours old. A missing or empty
+  status triggers a refresh even with a recent timestamp. Missing, invalid
+  or at least 24-hour-old timestamps also trigger a refresh.
+- `--force` bypasses the skip check. `--limit N` considers the first `N` rows,
+  including skipped rows, with `0` meaning unlimited. `--dry-run` performs
+  lookups and prints results without writing the file.
+- Refreshed rows get the run's UTC timestamp in `rdap_checked_at`. At least
+  one refreshed row is required to update `meta.rdap_checked_at`. A run that
+  skips every row leaves the timestamp values intact.
+
+The skip check treats future timestamps as fresh and accepts any nonempty
+status. The validator checks that statuses are one of `registered`,
+`available` or `unknown`.
+
+### Internationalized domains and lookup results
+
+RDAP uses Python's IDNA codec for non-ASCII names in the request URL. For
+example, `bücher.test` is queried as `xn--bcher-kva.test`. The script preserves
+the original spelling in the snapshot and sends ASCII names as supplied. If
+encoding fails, it records `unknown` without sending an HTTP request. The
+exporter keeps Unicode and Punycode spellings as separate entries.
+
+HTTP 200 yields `registered`, HTTP 404 yields `available` and other HTTP
+errors, including 429, yield `unknown` without a retry. Classification uses
+the HTTP status, so malformed JSON in a 200 response still yields
+`registered`. Requests have a 10-second timeout and a network error can
+trigger one retry.
 
 ## Run it and check it
 
@@ -38,62 +72,15 @@ python3 -m http.server 8000      # then visit http://localhost:8000
 Opening `index.html` straight from disk does not work, because browsers block
 the data fetch. The page shows an error panel that says so.
 
-### Offline data tests
-
-From the repository root, run the suite with Python 3 (CI uses 3.12):
+From the repository root, run the offline Python suite with:
 
 ```bash
 python3 -m unittest discover -s tests -b
 ```
 
-The suite uses only the Python standard library. It writes synthetic data to
-temporary directories and mocks RDAP requests, time and sleeps. You can run it
-offline without credentials, a server or a browser.
-
-- `tests/test_data.py` checks CSV and JSON exports, deduplication, snapshot
-  preservation on errors and data validation. With [#13](https://github.com/homxh/haunted-domains/pull/13),
-  it also checks that the exporter rejects a rank of `1.9` and exports `2.0` as `2`.
-- `tests/test_rdap.py` checks response handling, retries, the 24-hour freshness
-  cutoff and refresh options such as `--dry-run`.
-
-Look for a nonzero test count followed by `OK`. If discovery reports zero tests,
-check that you're at the repository root and both test files are present.
-The `-b` flag shows captured output only for failures and errors.
-
-#### Export and RDAP edge cases
-
-- A row missing a required column or an export with zero rows across all
-  pages stops the export and preserves the previous snapshot. Individual
-  empty pages are fine if the merged count matches `total_ghosts`.
-- Export keeps `bücher.test` and `xn--bcher-kva.test` as separate entries.
-  RDAP uses IDNA for the request and keeps the original spelling in the
-  snapshot, including when HTTP 404 yields `available`.
-- RDAP exits on a missing `ghosts` key or a missing `domain` on a row due
-  for lookup. An empty list triggers no requests or timestamp updates.
-  RDAP skips rows with a nonempty `rdap_status` and a timestamp less than
-  24 hours old unless you use `--force`. A missing status triggers a lookup.
-
-### Continuous integration
-
-The [Offline tests workflow](.github/workflows/ci.yml) runs the same command
-on `ubuntu-latest` for every push and pull request. In GitHub Actions, open
-**Offline tests**, select the run for your commit and expand the unittest
-step in the **test** job to see the results.
-
-### Browser checks and standalone validation
-
-The Playwright checks start their own server, so nothing else needs to be running:
-
-```bash
-cd tests/pwcheck && npm install && npx playwright install chromium && cd ../..
-node tests/pwcheck/check.js                  # about a minute, exit 0 when everything passes
-node tests/pwcheck/check.js --only search    # one section (see --list)
-python3 scripts/validate_data.py             # the data validator on its own
-```
-
-If Playwright or Chromium live somewhere unusual, set `PW_MODULE` (a path to
-the `playwright` package) and `CHROMIUM_PATH` (a browser binary). The tooling
-in `tests/pwcheck` is for testing only; the site has no dependencies.
+See [the testing guide](TESTING.md) for the full verification commands,
+including Playwright, standalone data validation, and the Python 3.12 and
+3.14 CI coverage run.
 
 ## What's in here
 
@@ -104,7 +91,7 @@ in `tests/pwcheck` is for testing only; the site has no dependencies.
 | `scripts/validate_data.py` | Validates `data/ghosts.json` (run by the Kiro hook and by the checks) |
 | `scripts/export_to_ghosts.py` | Merges the paged Supabase export pages into `data/ghosts.json` |
 | `data/DATA-README.md` | Provenance, ghost definition, export query, RDAP method, data rules |
-| `scripts/rdap_check.py` | Batch RDAP snapshot: attaches `rdap_status` + `checked_at` to ghosts |
+| `scripts/rdap_check.py` | Batch RDAP snapshot with `rdap_status` and `rdap_checked_at` |
 | `.kiro/specs/haunted-domains/requirements.md` | EARS-style requirements (8 requirements) |
 | `.kiro/specs/haunted-domains/design.md` | Architecture, data model, visual design, testing |
 | `.kiro/specs/haunted-domains/tasks.md` | Implementation plan, checkboxed |
@@ -116,5 +103,5 @@ in `tests/pwcheck` is for testing only; the site has no dependencies.
 nothing more. The data cannot prove a domain expired or was deleted, and
 the app must never claim it did. A ghost's "death date" is its `last_seen`
 date; its "last price" is its last listed GoDaddy price. The resurrection
-status is an RDAP snapshot with a `checked_at` timestamp, not a live check.
+status and its `rdap_checked_at` timestamp come from the saved RDAP snapshot.
 See Requirement 8.
