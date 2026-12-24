@@ -189,6 +189,30 @@ class RdapTests(unittest.TestCase):
         self.assertEqual(result["ghosts"][1]["rdap_checked_at"], NOW)
         self.assertEqual(result["meta"]["rdap_checked_at"], NOW)
 
+    def test_future_timestamp_skips_lookup_and_preserves_snapshot(self):
+        data = {
+            "meta": {"rdap_checked_at": RECENT},
+            "ghosts": [{
+                "domain": "alpha.test",
+                "rdap_status": "available",
+                "rdap_checked_at": "2024-03-02T12:00:01Z",
+            }],
+        }
+        result = self.run_cli(data=data)
+        self.urlopen.assert_not_called()
+        self.assertEqual(result, data)
+
+    def test_missing_or_invalid_timestamp_refreshes_cached_status(self):
+        for fields in ({}, {"rdap_checked_at": "invalid"}, {"rdap_checked_at": None}):
+            with self.subTest(fields=fields):
+                self.urlopen.reset_mock()
+                ghost = {"domain": "alpha.test", "rdap_status": "available", **fields}
+                result = self.run_cli(data={"meta": {"rdap_checked_at": RECENT}, "ghosts": [ghost]})
+                self.urlopen.assert_called_once()
+                self.assertEqual(result["ghosts"][0]["rdap_status"], "registered")
+                self.assertEqual(result["ghosts"][0]["rdap_checked_at"], NOW)
+                self.assertEqual(result["meta"]["rdap_checked_at"], NOW)
+
     def test_limit_with_no_refresh_preserves_meta(self):
         result = self.run_cli("--limit", "1")
         self.urlopen.assert_not_called()
