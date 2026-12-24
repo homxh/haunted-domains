@@ -60,6 +60,38 @@ class ExportTests(unittest.TestCase):
         expected = dict(GHOST, rdap_status="unknown", rdap_checked_at="")
         self.assertEqual(data["ghosts"], [expected, dict(expected, domain="zulu.test")])
 
+    def test_unicode_domain_merges_across_csv_and_json(self):
+        row = dict(ROW, domain="bücher.test", total_ghosts=1)
+        csv_page = self.page.with_suffix(".csv")
+        with csv_page.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=ROW)
+            writer.writeheader()
+            writer.writerow(row)
+        self.page.write_text(json.dumps([row]))
+        export.main([str(csv_page), str(self.page)])
+        data = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(data["meta"]["ghost_count"], 1)
+        self.assertEqual([ghost["domain"] for ghost in data["ghosts"]], ["bücher.test"])
+
+    def test_each_missing_column_is_reported(self):
+        for field in ROW:
+            with self.subTest(field=field):
+                row = dict(ROW, total_ghosts=1)
+                del row[field]
+                self.page.write_text(json.dumps([row]))
+                with self.assertRaisesRegex(SystemExit, f"missing columns: .*{field}"):
+                    export.main([str(self.page)])
+                self.assertFalse(self.output.exists())
+
+    def test_header_only_csv_and_empty_wrapped_json_preserve_snapshot(self):
+        self.output.write_text("original")
+        csv_page = self.page.with_suffix(".csv")
+        csv_page.write_text(",".join(ROW) + "\n")
+        self.page.write_text(json.dumps({"rows": []}))
+        with self.assertRaisesRegex(SystemExit, "empty export"):
+            export.main([str(csv_page), str(self.page)])
+        self.assertEqual(self.output.read_text(), "original")
+
     def test_bad_exports_preserve_existing_snapshot(self):
         self.output.write_text("original")
         second = dict(ROW, domain="beta.test")

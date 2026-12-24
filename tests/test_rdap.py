@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
@@ -62,11 +63,11 @@ class RdapTests(unittest.TestCase):
             with self.subTest(stamp=stamp):
                 self.assertFalse(rdap.fresh(stamp))
 
-    def run_cli(self, *flags, sample=False):
+    def run_cli(self, *flags, sample=False, data=None):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         path = Path(directory.name) / "ghosts.json"
-        self.data = {
+        self.data = data if data is not None else {
             "meta": {"sample": sample, "rdap_checked_at": RECENT},
             "ghosts": [
                 {"domain": "alpha.test", "rdap_checked_at": RECENT, "rdap_status": "unknown"},
@@ -76,7 +77,43 @@ class RdapTests(unittest.TestCase):
         path.write_text(json.dumps(self.data))
         with patch.object(rdap, "PATH", path), patch("sys.argv", ["rdap_check.py", *flags]):
             rdap.main()
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_missing_snapshot_fields_and_meta_are_created(self):
+        result = self.run_cli(data={"ghosts": [{"domain": "alpha.test"}]})
+        self.urlopen.assert_called_once()
+        self.assertEqual(result["ghosts"], [
+            {"domain": "alpha.test", "rdap_status": "registered", "rdap_checked_at": NOW}
+        ])
+        self.assertEqual(result["meta"]["rdap_checked_at"], NOW)
+
+    def test_missing_required_fields_stop_before_lookup(self):
+        for data, message in [
+            ({"meta": {}}, "missing ghosts"),
+            ({"ghosts": [{}]}, "ghosts\\[0\\]: missing domain"),
+        ]:
+            with self.subTest(data=data), self.assertRaisesRegex(SystemExit, message):
+                self.run_cli(data=data)
+        self.urlopen.assert_not_called()
+
+    def test_empty_ghosts_preserve_snapshot(self):
+        data = {"meta": {"rdap_checked_at": RECENT}, "ghosts": []}
+        self.assertEqual(self.run_cli(data=data), data)
+        self.urlopen.assert_not_called()
+        self.sleep.assert_not_called()
+
+    def test_unicode_domain_survives_http_encoding_failure(self):
+        def prepare_request(request, timeout):
+            # putrequest encodes the request line without opening a socket.
+            HTTPConnection(request.host).putrequest("GET", request.selector)
+            return self.urlopen.return_value
+
+        self.urlopen.side_effect = prepare_request
+        result = self.run_cli(data={"ghosts": [{"domain": "bücher.test"}]})
+        self.assertEqual(result["ghosts"], [
+            {"domain": "bücher.test", "rdap_status": "unknown", "rdap_checked_at": NOW}
+        ])
+        self.assertEqual(self.urlopen.call_count, 2)
 
     def test_refresh_only_expired_and_update_meta(self):
         result = self.run_cli()

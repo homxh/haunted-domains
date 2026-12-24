@@ -68,6 +68,8 @@ def main():
     if data.get("meta", {}).get("sample"):
         raise SystemExit("refusing to run on the sample file: replace it with the real export first")
 
+    if "ghosts" not in data:
+        raise SystemExit("missing ghosts")
     ghosts = data["ghosts"]
     now = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     counts = {"registered": 0, "available": 0, "unknown": 0, "skipped": 0}
@@ -77,6 +79,8 @@ def main():
         if not args.force and fresh(g.get("rdap_checked_at", "")):
             counts["skipped"] += 1
             continue
+        if "domain" not in g:
+            raise SystemExit(f"ghosts[{i}]: missing domain")
         status = check(g["domain"])
         counts[status] += 1
         print(f"{g['domain']}: {status}")
