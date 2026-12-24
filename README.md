@@ -27,17 +27,50 @@ each ghost's registration snapshot in `rdap_status` and `rdap_checked_at`.
 See [the data guide](data/DATA-README.md) for the export query, paging steps
 and data rules.
 
+## Data CLI
+
+Run the Python 3 scripts from the repository root. To check the shipped
+snapshot offline, go straight to [validation](#validate-a-snapshot).
+
+### Merge export pages
+
+`python3 scripts/export_to_ghosts.py PAGE [PAGE ...]` takes one or more
+file paths. Pass every page from the same export in one command. For
+example, for a two-page export:
+
+```bash
+python3 scripts/export_to_ghosts.py page1.csv page2.json
+```
+
+The script reads `.json` files as arrays of rows (or the first list in a
+wrapper object) and other files as CSV. It merges identical domain entries
+and rejects conflicts, inconsistent windows or totals, and incomplete
+exports. A successful merge **replaces `data/ghosts.json`**, resets each
+status to `unknown` and clears the RDAP timestamps. Run a full RDAP refresh
+before validating the new export. The validator requires a timestamp on
+every row.
+
 ### Refresh the RDAP snapshot
 
-From the repository root, run `python3 scripts/rdap_check.py` against the
-real export. The script refuses files marked as sample data.
+`python3 scripts/rdap_check.py [--force] [--limit N] [--dry-run]` reads
+and updates `data/ghosts.json` in place. It refuses files marked as sample
+data. Use `-h` or `--help` to print the options and exit.
+
+```bash
+# Preview the first three rows, including fresh ones. This contacts rdap.org.
+python3 scripts/rdap_check.py --force --limit 3 --dry-run
+
+# Refresh all rows due for a check and save the results.
+python3 scripts/rdap_check.py
+```
 
 - By default, a row is skipped if it has a nonempty `rdap_status` (including
   `unknown`) and a `rdap_checked_at` less than 24 hours old. A missing or empty
   status triggers a refresh even with a recent timestamp. Missing, invalid
   or at least 24-hour-old timestamps also trigger a refresh.
 - `--force` bypasses the skip check. `--limit N` considers the first `N` rows,
-  including skipped rows, with `0` meaning unlimited. `--dry-run` performs
+  including skipped rows. The default (`0`) means unlimited. A negative
+  limit processes no rows. `--dry-run` performs
   lookups and prints results without writing the file.
 - Refreshed rows get the run's UTC timestamp in `rdap_checked_at`. At least
   one refreshed row is required to update `meta.rdap_checked_at`. A run that
@@ -51,8 +84,9 @@ status. The validator checks that statuses are one of `registered`,
 
 RDAP uses Python's IDNA codec for non-ASCII names in the request URL. For
 example, `bücher.test` is queried as `xn--bcher-kva.test`. The script preserves
-the original spelling in the snapshot and sends ASCII names as supplied. If
-encoding fails, it records `unknown` without sending an HTTP request. The
+the original spelling in the snapshot and sends ASCII names that pass IDNA
+encoding as supplied. Blank names and encoding failures (including ASCII
+labels over 63 bytes) yield `unknown` without an HTTP request. The
 exporter keeps Unicode and Punycode spellings as separate entries.
 
 HTTP 200 yields `registered`, HTTP 404 yields `available` and other HTTP
@@ -60,6 +94,19 @@ errors, including 429, yield `unknown` without a retry. Classification uses
 the HTTP status, so malformed JSON in a 200 response still yields
 `registered`. Requests have a 10-second timeout and a network error can
 trigger one retry.
+
+### Validate a snapshot
+
+`python3 scripts/validate_data.py [PATH]` checks the repository's
+`data/ghosts.json` by default. Pass one path to check another snapshot.
+The validator exits with 0 for success (including warnings) or 1 for
+validation errors. Both the validator and exporter treat `--help` as a
+file path.
+
+```bash
+python3 scripts/validate_data.py
+python3 scripts/validate_data.py backups/ghosts.json
+```
 
 ## Run it and check it
 
@@ -78,9 +125,18 @@ From the repository root, run the offline Python suite with:
 python3 -m unittest discover -s tests -b
 ```
 
-See [the testing guide](TESTING.md) for the full verification commands,
-including Playwright, standalone data validation, and the Python 3.12 and
-3.14 CI coverage run.
+After [installing Playwright and Chromium](TESTING.md#playwright-checks),
+run all checks with no arguments, list section names with `--list`, or
+select one or more comma-separated names with `--only`:
+
+```bash
+node tests/pwcheck/check.js
+node tests/pwcheck/check.js --list
+node tests/pwcheck/check.js --only search,detail
+```
+
+See [the testing guide](TESTING.md) for the Python 3.12 and 3.14 CI
+coverage commands.
 
 ## What's in here
 
