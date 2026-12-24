@@ -70,8 +70,8 @@ The `-b` flag shows captured output only for failures and errors.
   snapshot, including when HTTP 404 yields `available`.
 - RDAP exits on a missing `ghosts` key or a missing `domain` on a row due
   for lookup. An empty list triggers no requests or timestamp updates.
-  A timestamp less than 24 hours old skips the row even if `rdap_status`
-  is missing. Use `--force` to refresh it.
+  RDAP skips rows with a nonempty `rdap_status` and a timestamp less than
+  24 hours old unless you use `--force`. A missing status triggers a lookup.
 
 ### Continuous integration
 

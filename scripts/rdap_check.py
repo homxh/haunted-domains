@@ -81,7 +81,7 @@ def main():
     for i, g in enumerate(ghosts):
         if args.limit and i >= args.limit:
             break
-        if not args.force and fresh(g.get("rdap_checked_at", "")):
+        if not args.force and g.get("rdap_status") and fresh(g.get("rdap_checked_at", "")):
             counts["skipped"] += 1
             continue
         if "domain" not in g:

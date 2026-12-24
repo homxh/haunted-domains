@@ -117,15 +117,13 @@ class RdapTests(unittest.TestCase):
         request = self.urlopen.call_args.args[0]
         self.assertEqual(request.full_url, "https://rdap.org/domain/xn--bcher-kva.test")
 
-    def test_fresh_timestamp_skips_missing_status_until_forced(self):
+    def test_fresh_timestamp_refreshes_missing_status(self):
         data = {"ghosts": [{"domain": "alpha.test", "rdap_checked_at": RECENT}]}
-        self.assertEqual(self.run_cli(data=data), data)
-        self.urlopen.assert_not_called()
-
-        result = self.run_cli("--force", data=data)
+        result = self.run_cli(data=data)
         self.urlopen.assert_called_once()
         self.assertEqual(result["ghosts"][0]["rdap_status"], "registered")
         self.assertEqual(result["ghosts"][0]["rdap_checked_at"], NOW)
+        self.assertEqual(result["meta"]["rdap_checked_at"], NOW)
 
     def test_force_on_empty_list_does_not_create_meta(self):
         data = {"ghosts": []}
