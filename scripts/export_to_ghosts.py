@@ -63,7 +63,7 @@ def to_str(raw):
 
 
 def to_int(raw, field, domain):
-    if isinstance(raw, bool):
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
         raise SystemExit(f"bad integer for {field} on {domain}: {raw!r}")
     try:
         return int(raw)

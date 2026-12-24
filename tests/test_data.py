@@ -60,8 +60,14 @@ class ExportTests(unittest.TestCase):
         expected = dict(GHOST, rdap_status="unknown", rdap_checked_at="")
         self.assertEqual(data["ghosts"], [expected, dict(expected, domain="zulu.test")])
 
+    def test_integral_json_rank_exports_as_integer(self):
+        self.page.write_text(json.dumps([dict(ROW, last_rank=2.0, total_ghosts=1)]))
+        export.main([str(self.page)])
+        rank = json.loads(self.output.read_text())["ghosts"][0]["last_rank"]
+        self.assertIsInstance(rank, int)
+        self.assertEqual(rank, 2)
+
     def test_bad_exports_preserve_existing_snapshot(self):
-        self.output.write_text("original")
         second = dict(ROW, domain="beta.test")
         cases = [
             ([], "empty export"),
@@ -72,12 +78,15 @@ class ExportTests(unittest.TestCase):
             ([ROW, dict(second, window_end="2024-03-02")], "disagree on the window"),
             ([dict(ROW, domain="demo.example")], "bad domain"),
             ([dict(ROW, last_rank=True)], "bad integer for last_rank"),
+            ([dict(ROW, last_rank=1.9, total_ghosts=1)],
+             r"bad integer for last_rank on alpha\.test: 1\.9"),
             ([dict(ROW, last_score="high")], "bad integer for last_score"),
             ({"rows": None}, "no row array"),
             (42, "not an array"),
         ]
         for payload, message in cases:
             with self.subTest(message=message):
+                self.output.write_text("original")
                 self.page.write_text(json.dumps(payload))
                 with self.assertRaisesRegex(SystemExit, message):
                     export.main([str(self.page)])
