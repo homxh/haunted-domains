@@ -37,12 +37,26 @@ class RdapTests(unittest.TestCase):
         self.assertEqual(kwargs["timeout"], 10)
 
     def test_http_errors_do_not_retry(self):
-        for code, expected in [(404, "available"), (503, "unknown")]:
+        for code, expected in [(404, "available"), (429, "unknown"), (503, "unknown")]:
             with self.subTest(code=code):
                 self.urlopen.reset_mock()
                 self.urlopen.side_effect = HTTPError("", code, "error", {}, None)
                 self.assertEqual(rdap.check("alpha.test"), expected)
                 self.urlopen.assert_called_once()
+                self.sleep.assert_not_called()
+
+    def test_malformed_json_on_http_200_still_means_registered(self):
+        response = self.urlopen.return_value.__enter__.return_value
+        response.read.return_value = b'{"objectClassName":'
+        self.assertEqual(rdap.check("alpha.test"), "registered")
+        self.urlopen.assert_called_once()
+        response.read.assert_not_called()
+
+    def test_timeout_then_404_returns_available(self):
+        self.urlopen.side_effect = [TimeoutError(), HTTPError("", 404, "not found", {}, None)]
+        self.assertEqual(rdap.check("alpha.test"), "available")
+        self.assertEqual(self.urlopen.call_count, 2)
+        self.sleep.assert_called_once_with(1)
 
     def test_network_error_retries_once(self):
         response = MagicMock()
