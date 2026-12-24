@@ -60,6 +60,19 @@ Look for a nonzero test count followed by `OK`. If discovery reports zero tests,
 check that you're at the repository root and both test files are present.
 The `-b` flag shows captured output only for failures and errors.
 
+#### Export and RDAP edge cases
+
+- A row missing a required column or an export with zero rows across all
+  pages stops the export and preserves the previous snapshot. Individual
+  empty pages are fine if the merged count matches `total_ghosts`.
+- Export keeps `bücher.test` and `xn--bcher-kva.test` as separate entries.
+  RDAP uses IDNA for the request and keeps the original spelling in the
+  snapshot, including when HTTP 404 yields `available`.
+- RDAP exits on a missing `ghosts` key or a missing `domain` on a row due
+  for lookup. An empty list triggers no requests or timestamp updates.
+  A timestamp less than 24 hours old skips the row even if `rdap_status`
+  is missing. Use `--force` to refresh it.
+
 ### Continuous integration
 
 The [Offline tests workflow](.github/workflows/ci.yml) runs the same command

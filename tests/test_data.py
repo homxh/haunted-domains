@@ -73,6 +73,33 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(data["meta"]["ghost_count"], 1)
         self.assertEqual([ghost["domain"] for ghost in data["ghosts"]], ["bücher.test"])
 
+    def test_empty_page_and_distinct_unicode_and_idna_rows(self):
+        empty = self.page.with_name("empty.json")
+        empty.write_text("[]")
+        domains = ["bücher.test", "xn--bcher-kva.test"]
+        self.page.write_text(json.dumps([dict(ROW, domain=name) for name in domains]))
+
+        export.main([str(empty), str(self.page)])
+
+        data = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(data["meta"]["ghost_count"], 2)
+        self.assertEqual([ghost["domain"] for ghost in data["ghosts"]], domains)
+
+    def test_missing_csv_column_on_later_page_preserves_snapshot(self):
+        self.output.write_text("original")
+        self.page.write_text(json.dumps([ROW]))
+        csv_page = self.page.with_suffix(".csv")
+        row = dict(ROW, domain="beta.test")
+        del row["last_rank"]
+        with csv_page.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=row)
+            writer.writeheader()
+            writer.writerow(row)
+
+        with self.assertRaisesRegex(SystemExit, "missing columns: .*last_rank"):
+            export.main([str(self.page), str(csv_page)])
+        self.assertEqual(self.output.read_text(), "original")
+
     def test_each_missing_column_is_reported(self):
         for field in ROW:
             with self.subTest(field=field):

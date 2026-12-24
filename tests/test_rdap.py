@@ -117,6 +117,32 @@ class RdapTests(unittest.TestCase):
         request = self.urlopen.call_args.args[0]
         self.assertEqual(request.full_url, "https://rdap.org/domain/xn--bcher-kva.test")
 
+    def test_fresh_timestamp_skips_missing_status_until_forced(self):
+        data = {"ghosts": [{"domain": "alpha.test", "rdap_checked_at": RECENT}]}
+        self.assertEqual(self.run_cli(data=data), data)
+        self.urlopen.assert_not_called()
+
+        result = self.run_cli("--force", data=data)
+        self.urlopen.assert_called_once()
+        self.assertEqual(result["ghosts"][0]["rdap_status"], "registered")
+        self.assertEqual(result["ghosts"][0]["rdap_checked_at"], NOW)
+
+    def test_force_on_empty_list_does_not_create_meta(self):
+        data = {"ghosts": []}
+        self.assertEqual(self.run_cli("--force", data=data), data)
+        self.urlopen.assert_not_called()
+        self.sleep.assert_not_called()
+
+    def test_unicode_404_preserves_original_domain(self):
+        self.urlopen.side_effect = HTTPError("", 404, "not found", {}, None)
+        result = self.run_cli(data={"ghosts": [{"domain": "例子.测试"}]})
+        self.urlopen.assert_called_once()
+        request = self.urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://rdap.org/domain/xn--fsqu00a.xn--0zwm56d")
+        self.assertEqual(result["ghosts"], [
+            {"domain": "例子.测试", "rdap_status": "available", "rdap_checked_at": NOW}
+        ])
+
     def test_invalid_idn_label_returns_unknown_without_lookup(self):
         self.assertEqual(rdap.check("ü" * 64 + ".test"), "unknown")
         self.urlopen.assert_not_called()
