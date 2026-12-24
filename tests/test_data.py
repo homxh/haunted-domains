@@ -2,6 +2,8 @@ import csv
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -60,6 +62,37 @@ class ExportTests(unittest.TestCase):
         expected = dict(GHOST, rdap_status="unknown", rdap_checked_at="")
         self.assertEqual(data["ghosts"], [expected, dict(expected, domain="zulu.test")])
 
+    def test_sort_by_last_seen_then_domain_after_deduplication(self):
+        earlier = dict(ROW, domain="zulu.test", last_seen="2024-02-28",
+                       days_on_board=1, days_missing=2, total_ghosts=3)
+        later = dict(ROW, total_ghosts=3)
+        self.page.write_text(json.dumps([
+            dict(later, domain="beta.test"), earlier, later,
+            dict(earlier, domain=" zulu.test "),
+        ]))
+
+        export.main([str(self.page)])
+
+        data = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(data["meta"]["ghost_count"], 3)
+        self.assertEqual([ghost["domain"] for ghost in data["ghosts"]],
+                         ["zulu.test", "alpha.test", "beta.test"])
+
+    def test_quoted_multiline_csv_and_json_round_trip(self):
+        history = 'Listed, "twice"\r\nArchived at C:\\domains\t→ sold'
+        row = dict(ROW, history=history, total_ghosts=1)
+        csv_page = self.page.with_suffix(".csv")
+        with csv_page.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=ROW)
+            writer.writeheader()
+            writer.writerow(row)
+        self.page.write_text(json.dumps([row]), encoding="utf-8")
+
+        export.main([str(csv_page), str(self.page)])
+
+        data = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual([ghost["history"] for ghost in data["ghosts"]], [history])
+
     def test_unicode_domain_merges_across_csv_and_json(self):
         row = dict(ROW, domain="bücher.test", total_ghosts=1)
         csv_page = self.page.with_suffix(".csv")
@@ -69,7 +102,9 @@ class ExportTests(unittest.TestCase):
             writer.writerow(row)
         self.page.write_text(json.dumps([row]))
         export.main([str(csv_page), str(self.page)])
-        data = json.loads(self.output.read_text(encoding="utf-8"))
+        snapshot = self.output.read_text(encoding="utf-8")
+        self.assertIn("bücher.test", snapshot)
+        data = json.loads(snapshot)
         self.assertEqual(data["meta"]["ghost_count"], 1)
         self.assertEqual([ghost["domain"] for ghost in data["ghosts"]], ["bücher.test"])
 
@@ -115,8 +150,12 @@ class ExportTests(unittest.TestCase):
         csv_page = self.page.with_suffix(".csv")
         csv_page.write_text(",".join(ROW) + "\n")
         self.page.write_text(json.dumps({"rows": []}))
-        with self.assertRaisesRegex(SystemExit, "empty export"):
+        with redirect_stdout(StringIO()) as output, self.assertRaisesRegex(SystemExit, "empty export"):
             export.main([str(csv_page), str(self.page)])
+        self.assertEqual(output.getvalue().splitlines(), [
+            f"{csv_page}: 0 rows",
+            f"{self.page}: 0 rows",
+        ])
         self.assertEqual(self.output.read_text(), "original")
 
     def test_bad_exports_preserve_existing_snapshot(self):
