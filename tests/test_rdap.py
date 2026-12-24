@@ -28,11 +28,11 @@ class RdapTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return patcher.start()
 
-    def test_registered_request(self):
-        self.assertEqual(rdap.check("alpha.test"), "registered")
+    def test_ascii_request_preserves_domain(self):
+        self.assertEqual(rdap.check("Alpha-2.test"), "registered")
         self.urlopen.assert_called_once()
         args, kwargs = self.urlopen.call_args
-        self.assertEqual(args[0].full_url, "https://rdap.org/domain/alpha.test")
+        self.assertEqual(args[0].full_url, "https://rdap.org/domain/Alpha-2.test")
         self.assertEqual(args[0].get_header("Accept"), "application/json")
         self.assertEqual(kwargs["timeout"], 10)
 
@@ -102,7 +102,7 @@ class RdapTests(unittest.TestCase):
         self.urlopen.assert_not_called()
         self.sleep.assert_not_called()
 
-    def test_unicode_domain_survives_http_encoding_failure(self):
+    def test_unicode_domain_uses_idna_only_for_lookup(self):
         def prepare_request(request, timeout):
             # putrequest encodes the request line without opening a socket.
             HTTPConnection(request.host).putrequest("GET", request.selector)
@@ -111,9 +111,15 @@ class RdapTests(unittest.TestCase):
         self.urlopen.side_effect = prepare_request
         result = self.run_cli(data={"ghosts": [{"domain": "bücher.test"}]})
         self.assertEqual(result["ghosts"], [
-            {"domain": "bücher.test", "rdap_status": "unknown", "rdap_checked_at": NOW}
+            {"domain": "bücher.test", "rdap_status": "registered", "rdap_checked_at": NOW}
         ])
-        self.assertEqual(self.urlopen.call_count, 2)
+        self.urlopen.assert_called_once()
+        request = self.urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://rdap.org/domain/xn--bcher-kva.test")
+
+    def test_invalid_idn_label_returns_unknown_without_lookup(self):
+        self.assertEqual(rdap.check("ü" * 64 + ".test"), "unknown")
+        self.urlopen.assert_not_called()
 
     def test_refresh_only_expired_and_update_meta(self):
         result = self.run_cli()
