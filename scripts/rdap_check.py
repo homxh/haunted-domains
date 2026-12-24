@@ -68,6 +68,8 @@ def main():
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    if args.limit < 0:
+        ap.error("--limit must be zero or greater")
 
     with open(PATH, encoding="utf-8") as f:
         data = json.load(f)

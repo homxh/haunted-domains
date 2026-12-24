@@ -69,9 +69,9 @@ python3 scripts/rdap_check.py
   status triggers a refresh even with a recent timestamp. Missing, invalid
   or at least 24-hour-old timestamps also trigger a refresh.
 - `--force` bypasses the skip check. `--limit N` considers the first `N` rows,
-  including skipped rows. The default (`0`) means unlimited. A negative
-  limit processes no rows. `--dry-run` performs
-  lookups and prints results without writing the file.
+  including skipped rows. The default (`0`) means unlimited. Negative limits
+  trigger a usage error before the script opens the snapshot. `--dry-run`
+  performs lookups and prints results without writing the file.
 - Refreshed rows get the run's UTC timestamp in `rdap_checked_at`. At least
   one refreshed row is required to update `meta.rdap_checked_at`. A run that
   skips every row leaves the timestamp values intact.

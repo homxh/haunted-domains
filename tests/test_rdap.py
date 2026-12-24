@@ -213,6 +213,14 @@ class RdapTests(unittest.TestCase):
                 self.assertEqual(result["ghosts"][0]["rdap_checked_at"], NOW)
                 self.assertEqual(result["meta"]["rdap_checked_at"], NOW)
 
+    def test_negative_limit_rejected_before_snapshot_access(self):
+        snapshot = self.patch(rdap, "open", create=True, wraps=open)
+        with self.assertRaises(SystemExit) as error:
+            self.run_cli("--limit", "-1")
+        self.assertEqual(error.exception.code, 2)
+        snapshot.assert_not_called()
+        self.urlopen.assert_not_called()
+
     def test_limit_with_no_refresh_preserves_meta(self):
         result = self.run_cli("--limit", "1")
         self.urlopen.assert_not_called()
