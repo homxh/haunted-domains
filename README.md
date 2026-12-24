@@ -38,7 +38,38 @@ python3 -m http.server 8000      # then visit http://localhost:8000
 Opening `index.html` straight from disk does not work, because browsers block
 the data fetch. The page shows an error panel that says so.
 
-The checks start their own server, so nothing else needs to be running:
+### Offline data tests
+
+From the repository root, run the suite with Python 3 (CI uses 3.12):
+
+```bash
+python3 -m unittest discover -s tests -b
+```
+
+The suite uses only the Python standard library. It writes synthetic data to
+temporary directories and mocks RDAP requests, time and sleeps. You can run it
+offline without credentials, a server or a browser.
+
+- `tests/test_data.py` checks CSV and JSON exports, deduplication, snapshot
+  preservation on errors and data validation. With [#13](https://github.com/homxh/haunted-domains/pull/13),
+  it also checks that the exporter rejects a rank of `1.9` and exports `2.0` as `2`.
+- `tests/test_rdap.py` checks response handling, retries, the 24-hour freshness
+  cutoff and refresh options such as `--dry-run`.
+
+Look for a nonzero test count followed by `OK`. If discovery reports zero tests,
+check that you're at the repository root and both test files are present.
+The `-b` flag shows captured output only for failures and errors.
+
+### Continuous integration
+
+The [Offline tests workflow](.github/workflows/ci.yml) runs the same command
+on `ubuntu-latest` for every push and pull request. In GitHub Actions, open
+**Offline tests**, select the run for your commit and expand the unittest
+step in the **test** job to see the results.
+
+### Browser checks and standalone validation
+
+The Playwright checks start their own server, so nothing else needs to be running:
 
 ```bash
 cd tests/pwcheck && npm install && npx playwright install chromium && cd ../..
