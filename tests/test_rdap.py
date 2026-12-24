@@ -155,9 +155,29 @@ class RdapTests(unittest.TestCase):
             {"domain": "例子.测试", "rdap_status": "available", "rdap_checked_at": NOW}
         ])
 
-    def test_invalid_idn_label_returns_unknown_without_lookup(self):
-        self.assertEqual(rdap.check("ü" * 64 + ".test"), "unknown")
-        self.urlopen.assert_not_called()
+    def test_absolute_idn_and_punycode_use_the_same_lookup_url(self):
+        for domain in ("BÜCHER.test.", "xn--bcher-kva.test."):
+            with self.subTest(domain=domain):
+                self.urlopen.reset_mock()
+                self.assertEqual(rdap.check(domain), "registered")
+                self.urlopen.assert_called_once()
+                self.assertEqual(
+                    self.urlopen.call_args.args[0].full_url,
+                    "https://rdap.org/domain/xn--bcher-kva.test.",
+                )
+
+    def test_max_length_ascii_label_is_accepted(self):
+        domain = "a" * 63 + ".test"
+        self.assertEqual(rdap.check(domain), "registered")
+        self.assertEqual(self.urlopen.call_args.args[0].full_url, rdap.RDAP_URL % domain)
+
+    def test_invalid_domains_return_unknown_without_lookup(self):
+        self.urlopen.side_effect = HTTPError("", 404, "not found", {}, None)
+        for domain in ("", " \t ", "alpha..test", "a" * 64 + ".test", "ü" * 64 + ".test"):
+            with self.subTest(domain=domain):
+                self.urlopen.reset_mock()
+                self.assertEqual(rdap.check(domain), "unknown")
+                self.urlopen.assert_not_called()
 
     def test_refresh_only_expired_and_update_meta(self):
         result = self.run_cli()

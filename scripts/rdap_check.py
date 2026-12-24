@@ -32,11 +32,12 @@ TIMEOUT_S = 10
 
 def check(domain):
     """Return 'registered', 'available', or 'unknown' for one domain."""
-    if not domain.isascii():
-        try:
-            domain = domain.encode("idna").decode("ascii")
-        except UnicodeError:
-            return "unknown"
+    if not domain.strip():
+        return "unknown"
+    try:
+        domain = domain.encode("idna").decode("ascii")
+    except UnicodeError:
+        return "unknown"
     req = urllib.request.Request(
         RDAP_URL % domain, headers={"Accept": "application/json"}
     )
