@@ -70,6 +70,30 @@ class RdapTests(unittest.TestCase):
         self.urlopen.side_effect = TimeoutError
         self.assertEqual(rdap.check("alpha.test"), "unknown")
         self.assertEqual(self.urlopen.call_count, 2)
+        self.sleep.assert_called_once_with(1)
+
+    def test_rate_limit_on_retry_waits_before_next_domain(self):
+        events = []
+        outcomes = iter([
+            URLError("offline"),
+            HTTPError("", 429, "too many requests", {}, None),
+            self.urlopen.return_value,
+        ])
+
+        def lookup(request, timeout):
+            events.append(request.selector)
+            outcome = next(outcomes)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        self.urlopen.side_effect = lookup
+        self.sleep.side_effect = lambda seconds: events.append(seconds)
+        result = self.run_cli("--force")
+        self.assertEqual(events, [
+            "/domain/alpha.test", 1, "/domain/alpha.test", 1, "/domain/beta.test", 1,
+        ])
+        self.assertEqual([g["rdap_status"] for g in result["ghosts"]], ["unknown", "registered"])
 
     def test_freshness_boundary(self):
         self.assertTrue(rdap.fresh(RECENT))

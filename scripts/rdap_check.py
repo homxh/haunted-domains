@@ -41,7 +41,9 @@ def check(domain):
     req = urllib.request.Request(
         RDAP_URL % domain, headers={"Accept": "application/json"}
     )
-    for _ in range(2):
+    for attempt in range(2):
+        if attempt:
+            time.sleep(RATE_LIMIT_S)
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
                 return "registered" if r.status == 200 else "unknown"
@@ -50,7 +52,7 @@ def check(domain):
                 return "available"
             return "unknown"
         except Exception:
-            time.sleep(RATE_LIMIT_S)
+            continue
     return "unknown"
 
 
