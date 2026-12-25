@@ -617,6 +617,7 @@
       return res.json();
     }).then((data) => {
       const ok = data && typeof data === 'object' && Array.isArray(data.ghosts) &&
+        data.ghosts.every((g) => g && typeof g.domain === 'string' && g.domain.length > 0) &&
         data.meta && typeof data.meta.window === 'string' && Number.isInteger(data.meta.ghost_count);
       if (!ok) {
         const e = new Error('unexpected shape');

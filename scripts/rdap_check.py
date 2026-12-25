@@ -38,12 +38,13 @@ def check(domain):
         domain = domain.encode("idna").decode("ascii")
     except UnicodeError:
         return "unknown"
-    req = urllib.request.Request(
-        RDAP_URL % domain, headers={"Accept": "application/json"}
-    )
     for attempt in range(2):
         if attempt:
             time.sleep(RATE_LIMIT_S)
+        # urllib records visited redirect URLs on the request.
+        req = urllib.request.Request(
+            RDAP_URL % domain, headers={"Accept": "application/json"}
+        )
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
                 return "registered" if r.status == 200 else "unknown"

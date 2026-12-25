@@ -2,10 +2,13 @@ import json
 import tempfile
 import unittest
 from datetime import datetime, timezone
-from http.client import HTTPConnection
+from http.client import BadStatusLine, HTTPConnection, HTTPMessage
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, build_opener
+from urllib.response import addinfourl
 
 from scripts import rdap_check as rdap
 
@@ -37,13 +40,66 @@ class RdapTests(unittest.TestCase):
         self.assertEqual(kwargs["timeout"], 10)
 
     def test_http_errors_do_not_retry(self):
-        for code, expected in [(404, "available"), (429, "unknown"), (503, "unknown")]:
+        for code in (403, 404, 408, 429, 503, 504):
             with self.subTest(code=code):
                 self.urlopen.reset_mock()
                 self.urlopen.side_effect = HTTPError("", code, "error", {}, None)
-                self.assertEqual(rdap.check("alpha.test"), expected)
+                self.assertEqual(rdap.check("alpha.test"), "available" if code == 404 else "unknown")
                 self.urlopen.assert_called_once()
                 self.sleep.assert_not_called()
+
+    def test_other_success_statuses_are_unknown(self):
+        for code in (201, 204, 206):
+            with self.subTest(code=code):
+                self.urlopen.reset_mock()
+                self.urlopen.return_value.__enter__.return_value.status = code
+                self.assertEqual(rdap.check("alpha.test"), "unknown")
+                self.urlopen.assert_called_once()
+                self.sleep.assert_not_called()
+
+    def test_malformed_status_line_retries_once(self):
+        self.urlopen.side_effect = BadStatusLine("invalid status")
+        self.assertEqual(rdap.check("alpha.test"), "unknown")
+        self.assertEqual(self.urlopen.call_count, 2)
+        self.sleep.assert_called_once_with(1)
+
+    def mock_redirects(self, *results):
+        redirects = HTTPRedirectHandler()
+        # Use a small budget so one interrupted redirect is enough to expose reused history.
+        redirects.max_repeats = 1
+        opener = build_opener(ProxyHandler({}), redirects)
+        responses = []
+        for result in results:
+            if isinstance(result, Exception):
+                responses.append(result)
+                continue
+            code, location = result
+            headers = HTTPMessage()
+            if location is not None:
+                headers["Location"] = location
+            response = addinfourl(BytesIO(b""), headers, None, code)
+            response.msg = "test response"
+            responses.append(response)
+        self.urlopen.side_effect = opener.open
+        return self.patch(HTTPSHandler, "https_open", side_effect=responses)
+
+    def test_timeout_after_redirect_retries_with_fresh_redirect_history(self):
+        open_https = self.mock_redirects(
+            (302, "/registry"), TimeoutError(), (302, "/registry"), (200, None)
+        )
+        self.assertEqual(rdap.check("alpha.test"), "registered")
+        requests = [call.args[0] for call in open_https.call_args_list]
+        self.assertEqual([req.selector for req in requests],
+                         ["/domain/alpha.test", "/registry", "/domain/alpha.test", "/registry"])
+        self.assertEqual([req.timeout for req in requests], [rdap.TIMEOUT_S] * 4)
+        self.sleep.assert_called_once_with(1)
+
+    def test_redirect_loop_returns_unknown_without_retry(self):
+        open_https = self.mock_redirects((302, "/registry"), (302, "/registry"))
+        self.assertEqual(rdap.check("alpha.test"), "unknown")
+        self.assertEqual(open_https.call_count, 2)
+        self.urlopen.assert_called_once()
+        self.sleep.assert_not_called()
 
     def test_malformed_json_on_http_200_still_means_registered(self):
         response = self.urlopen.return_value.__enter__.return_value

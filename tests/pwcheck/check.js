@@ -889,6 +889,12 @@ async function errorChecks() {
       hint: false,
     },
     {
+      name: 'the server is unavailable (HTTP 503)',
+      route: (r) => r.fulfill({ status: 503, contentType: 'text/html', body: 'Unavailable' }),
+      status: /^503/,
+      hint: false,
+    },
+    {
       name: 'the data file is not valid JSON',
       route: (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{oops' }),
       status: /not valid JSON/,
@@ -897,6 +903,16 @@ async function errorChecks() {
     {
       name: 'the data file has the wrong shape',
       route: (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ghosts":"nope"}' }),
+      status: /expected shape/,
+      hint: false,
+    },
+    {
+      name: 'the data file contains a malformed ghost row',
+      route: (r) => r.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ meta: { window: 'test', ghost_count: 1 }, ghosts: [null] }),
+      }),
       status: /expected shape/,
       hint: false,
     },
