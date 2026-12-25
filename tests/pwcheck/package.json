@@ -3,7 +3,7 @@
   "private": true,
   "description": "Playwright checks for Haunted Domains. Test tooling only: the site itself has no build step and no dependencies.",
   "scripts": {
-    "test": "node check.js"
+    "test": "node --test config.test.js && node check.js"
   },
   "devDependencies": {
     "axe-core": "^4.10.0",

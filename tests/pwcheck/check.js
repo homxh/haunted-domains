@@ -1246,7 +1246,11 @@ async function main() {
     return 0;
   }
   const onlyIdx = args.indexOf('--only');
-  const only = onlyIdx >= 0 && args[onlyIdx + 1] ? args[onlyIdx + 1].split(',') : null;
+  if (onlyIdx >= 0 && !args[onlyIdx + 1]) {
+    console.error('--only requires a section name. Use --list to see them.');
+    return 2;
+  }
+  const only = onlyIdx >= 0 ? args[onlyIdx + 1].split(',') : null;
   if (only) {
     const unknown = only.filter((n) => !SECTIONS.some((s) => s[0] === n));
     if (unknown.length) {

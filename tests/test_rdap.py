@@ -237,13 +237,24 @@ class RdapTests(unittest.TestCase):
                 self.assertEqual(result["ghosts"][0]["rdap_checked_at"], NOW)
                 self.assertEqual(result["meta"]["rdap_checked_at"], NOW)
 
-    def test_negative_limit_rejected_before_snapshot_access(self):
+    def test_invalid_limit_rejected_before_snapshot_access(self):
         snapshot = self.patch(rdap, "open", create=True, wraps=open)
-        with self.assertRaises(SystemExit) as error:
-            self.run_cli("--limit", "-1")
-        self.assertEqual(error.exception.code, 2)
-        snapshot.assert_not_called()
-        self.urlopen.assert_not_called()
+        for values in ((), ("",), ("abc",), ("1.5",), ("-1",)):
+            with self.subTest(values=values):
+                with self.assertRaises(SystemExit) as error:
+                    self.run_cli("--limit", *values)
+                self.assertEqual(error.exception.code, 2)
+                snapshot.assert_not_called()
+                self.urlopen.assert_not_called()
+
+    def test_zero_and_above_row_count_limits_match_unlimited_default(self):
+        default = self.run_cli("--force")
+        self.assertEqual([row["rdap_checked_at"] for row in default["ghosts"]], [NOW, NOW])
+        for limit in ("0", "3"):
+            with self.subTest(limit=limit):
+                self.urlopen.reset_mock()
+                self.assertEqual(self.run_cli("--force", "--limit", limit), default)
+                self.assertEqual(self.urlopen.call_count, 2)
 
     def test_limit_with_no_refresh_preserves_meta(self):
         result = self.run_cli("--limit", "1")
