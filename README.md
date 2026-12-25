@@ -31,6 +31,8 @@ and data rules.
 
 Run the Python 3 scripts from the repository root. To check the shipped
 snapshot offline, go straight to [validation](#validate-a-snapshot).
+For common errors and two offline examples, see
+[Troubleshooting](TROUBLESHOOTING.md).
 
 ### Merge export pages
 
