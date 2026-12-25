@@ -220,7 +220,7 @@ async function withMutatedData(mutate, fn) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(copy) });
   });
   await page.goto(baseUrl);
-  await page.waitForSelector('#ghost-list:not([hidden])');
+  await page.waitForSelector('#result-count:not([hidden])');
   await fn(page);
   await ctx.close();
 }
@@ -645,6 +645,34 @@ async function searchChecks() {
   }
   check('tab order after the skip link: search, TLD, risk, registration', JSON.stringify(order) === JSON.stringify(['search-input', 'filter-tld', 'filter-risk', 'filter-rdap']), JSON.stringify(order));
   await ctx.close();
+
+  await withMutatedData((data) => {
+    const ghost = data.ghosts[0];
+    data.ghosts = [
+      { ...ghost, domain: 'zulu.test', risk: 'Low' },
+      { ...ghost, domain: 'beta.test', risk: 'low' },
+      { ...ghost, domain: 'alpha.test', risk: 'Low' },
+    ];
+    data.meta.ghost_count = data.ghosts.length;
+  }, async (page) => {
+    const labels = await page.locator('#filter-risk option').allTextContents();
+    check('risk options group exact duplicates and keep case variants distinct',
+      JSON.stringify(labels) === JSON.stringify(['All risk labels', 'Low (2)', 'low (1)']), JSON.stringify(labels));
+    await page.selectOption('#filter-risk', 'Low');
+    await countIs(page, matchLine(2, 2));
+    const domains = await page.locator('.ghost-card:not([hidden]) .tomb-link').allTextContents();
+    check('exact risk matches keep domain order for tied dates',
+      JSON.stringify(domains) === JSON.stringify(['alpha.test', 'zulu.test']), JSON.stringify(domains));
+  });
+
+  await withMutatedData((data) => {
+    data.ghosts = [];
+    data.meta.ghost_count = 0;
+  }, async (page) => {
+    check('an empty snapshot shows zero results and no data-derived filter options',
+      (await countText(page)) === 'Showing 0 of 0' && !(await isHidden(page, '#empty-state')) &&
+      (await allCards(page)) === 0 && (await page.locator('#filter-risk option, #filter-tld option').count()) === 2);
+  });
 }
 
 // ===========================================================================

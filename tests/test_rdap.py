@@ -213,6 +213,18 @@ class RdapTests(unittest.TestCase):
         self.assertEqual(result["ghosts"][1]["rdap_checked_at"], NOW)
         self.assertEqual(result["meta"]["rdap_checked_at"], NOW)
 
+    def test_skipping_fresh_rows_preserves_lookup_and_snapshot_order(self):
+        fresh = {"domain": "beta.test", "rdap_checked_at": RECENT, "rdap_status": "unknown"}
+        data = {"ghosts": [{"domain": "zulu.test"}, fresh, {"domain": "alpha.test"}]}
+
+        result = self.run_cli(data=data)
+
+        self.assertEqual([call.args[0].selector for call in self.urlopen.call_args_list],
+                         ["/domain/zulu.test", "/domain/alpha.test"])
+        self.assertEqual([row["domain"] for row in result["ghosts"]],
+                         ["zulu.test", "beta.test", "alpha.test"])
+        self.assertEqual(result["ghosts"][1], fresh)
+
     def test_future_timestamp_skips_lookup_and_preserves_snapshot(self):
         data = {
             "meta": {"rdap_checked_at": RECENT},

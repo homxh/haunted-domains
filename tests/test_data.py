@@ -78,6 +78,18 @@ class ExportTests(unittest.TestCase):
         self.assertEqual([ghost["domain"] for ghost in data["ghosts"]],
                          ["zulu.test", "alpha.test", "beta.test"])
 
+    def test_case_sensitive_merge_is_independent_of_page_order(self):
+        other = self.page.with_name("other.json")
+        self.page.write_text(json.dumps([ROW, dict(ROW, domain="Alpha.test")]))
+        other.write_text(json.dumps([dict(ROW, domain=" alpha.test ")]))
+
+        for pages in ((self.page, other), (other, self.page)):
+            with self.subTest(pages=pages):
+                export.main([str(page) for page in pages])
+                data = json.loads(self.output.read_text(encoding="utf-8"))
+                self.assertEqual([ghost["domain"] for ghost in data["ghosts"]],
+                                 ["Alpha.test", "alpha.test"])
+
     def test_quoted_multiline_csv_and_json_round_trip(self):
         history = 'Listed, "twice"\r\nArchived at C:\\domains\t→ sold'
         row = dict(ROW, history=history, total_ghosts=1)
@@ -229,6 +241,15 @@ class ValidationTests(unittest.TestCase):
         self.assertIn("latest ghost snapshot", errors[0])
         self.meta["rdap_checked_at"] = newer["rdap_checked_at"]
         self.assertEqual(self.validate(newer, self.ghost), ([], [], 2))
+
+    def test_each_duplicate_points_to_the_first_occurrence(self):
+        self.meta["ghost_count"] = 4
+        other = dict(self.ghost, domain="beta.test")
+        errors, _, _ = self.validate(self.ghost, other, self.ghost, self.ghost)
+        self.assertEqual(errors, [
+            "ghosts[2] alpha.test: duplicate of ghosts[0]",
+            "ghosts[3] alpha.test: duplicate of ghosts[0]",
+        ])
 
     def test_collects_multiple_errors(self):
         self.path.with_name("ghosts.sample.json").touch()
